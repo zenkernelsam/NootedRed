@@ -389,6 +389,16 @@ void X5000::processKext(KernelPatcher& patcher, const size_t id, const mach_vm_a
         }
     }
 
+    if (currentKernelVersion() >= MACOS_13) {
+        PenguinWizardry::PatternRouteRequest ptiReq{
+            "__ZN34AMDRadeonX5000_AMDAccelDisplayPipe27processTransactionInterruptEP8OSObjectPv",
+            wrapProcessTransactionInterrupt, this->orgProcessTransactionInterrupt};
+        if (!ptiReq.route(patcher, id, slide, size)) {
+            patcher.clearError();
+            SYSLOG("X5000", "Optional processTransactionInterrupt route unavailable; continuing");
+        }
+    }
+
     patchIOAccelAllocPages(patcher, id, slide, size);
     patchVideoProcessCommand(
         patcher, id, slide, size,
@@ -722,6 +732,21 @@ bool X5000::wrapAllocateLargeBlocks(void* const self, void* const elem, const UI
                align, orig, opType, onlyNonVisible, ok ? "ok" : "FAIL", tier);
     }
     return ok;
+}
+
+void X5000::wrapProcessTransactionInterrupt(void* const self, OSObject* const eventSource, void* const intInfo)
+{
+    FunctionCast(wrapProcessTransactionInterrupt, singleton().orgProcessTransactionInterrupt)(self, eventSource,
+                                                                                             intInfo);
+    // In VRR mode (vrrSharedStruct != nullptr and minNextFrame != maxNextFrame), Apple's
+    // AMDAccelDisplayPipe::processTransactionInterrupt clears the one-shot latch at +0x3A8 unconditionally
+    // after calling IOAccelDisplayPipe::process_transaction_interrupt.  If the pending flip had not yet
+    // completed on that interrupt (liveTransaction at +0x248 remains non-null), clearing +0x3A8 strands
+    // the transaction until the 1s DisplayPipe watchdog times out.  Preserve the latch while a live
+    // transaction is still pending across macOS 13-26.
+    if (self != nullptr && getMember<void*>(self, 0x248) != nullptr) {
+        getMember<UInt8>(self, 0x3A8) = 1;
+    }
 }
 
 UInt32 X5000::returnZero() { return 0; }

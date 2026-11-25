@@ -58,6 +58,7 @@ class X5000
     mach_vm_address_t              orgHwlConvertChipFamily{0};
     mach_vm_address_t              orgPM4SubmitCommandBuffer{0};
     mach_vm_address_t              orgAllocateLargeBlocks{0};
+    mach_vm_address_t              orgProcessTransactionInterrupt{0};
     void                           (*notifyGfxAccess)(void*){nullptr};
     UInt64                         (*orgTotalFreeMemory)(void*){nullptr};
     bool                           (*orgAllocate)(void*, void*, UInt64, UInt64, UInt32, bool, UInt32, UInt32){nullptr};
@@ -80,6 +81,7 @@ private:
     static UInt64 wrapAdjustVRAMAddress(void* self, UInt64 addr);
     static bool   wrapAllocateLargeBlocks(void* self, void* elem, UInt64 size, UInt64 align, UInt64 minBlockSize,
                                           UInt32 orig, UInt32 opType, bool onlyNonVisible);
+    static void   wrapProcessTransactionInterrupt(void* self, OSObject* eventSource, void* intInfo);
     static UInt32 returnZero();
     static void*  wrapObtainAccelChannelGroup(void* self, UInt32 priority);
     static void*  wrapObtainAccelChannelGroup1304(void* self, UInt32 priority, void* task);

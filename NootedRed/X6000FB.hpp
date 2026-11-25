@@ -26,6 +26,7 @@
 #include <GPUDriversAMD/FB/AmdDeviceMemoryManager.hpp>
 #include <GPUDriversAMD/FB/BiosParser.hpp>
 #include <Headers/kern_patcher.hpp>
+#include <IOKit/IOLocks.h>
 
 class X6000FB
 {
@@ -38,6 +39,14 @@ class X6000FB
     using validateBiosImage_t   = bool(const void* self, UInt8* buffer, size_t bufferSize);
 
     static constexpr UInt32 IOFBRequestControllerEnabled = 0x1B;
+    static constexpr size_t kMaxFbPowerStates            = 16;
+
+    struct FbPowerStateEntry
+    {
+        void*  fb{nullptr};
+        UInt32 lastState{0xFF};
+        bool   armed{false};
+    };
 
     mach_vm_address_t      orgIH40IVRingInitHardware{0};
     IRQMGRWriteRegister_t* orgIRQMGRWriteRegister{nullptr};
@@ -48,6 +57,19 @@ class X6000FB
     mach_vm_address_t      orgReportCapabilitiesLinkInfo{0};
     messageAccelerator_t*  orgMessageAccelerator{nullptr};
     mach_vm_address_t      orgControllerPowerUp{0};
+    mach_vm_address_t      orgDoPowerStateChange{0};
+    void*                  cachedController{nullptr};
+    IOLock*                fbPowerLock{nullptr};
+    FbPowerStateEntry      fbPowerStates[kMaxFbPowerStates]{};
+    bool                   oledEnabled{false};
+    bool                   vrrEnabled{false};
+    mach_vm_address_t      orgFbGetAttribute{0};
+    mach_vm_address_t      orgPresenterHandleTransactions{0};
+    mach_vm_address_t      orgPresenterGetOutstandingTransactions{0};
+    mach_vm_address_t      orgControllerIsPoweredUp{0};
+    mach_vm_address_t      orgGetDrrStatus{0};
+    mach_vm_address_t      orgGetVUpdateVBlankInterval{0};
+    mach_vm_address_t      orgSetupBootWatermarks{0};
     mach_vm_address_t      orgCreateObjectInfo{0};
     mach_vm_address_t      orgCreateVramInfo{0};
     mach_vm_address_t      orgGetVendorInfo{0};
@@ -76,6 +98,14 @@ private:
     static IOReturn                         getTriageHardwareDataRN(void* self, UInt32 fbIndex, void* triageData);
     static void                             wrapDpReceiverPowerCtrl(void* link, bool powerOn);
     static UInt32                           wrapControllerPowerUp(void* self);
+    static UInt32                           wrapDoPowerStateChange(void* self, UInt32 state);
+    static IOReturn                         wrapFbGetAttribute(void* self, UInt32 attribute, uintptr_t* value);
+    static IOReturn                         wrapPresenterHandleTransactions(void* self, void* transaction);
+    static UInt64                           wrapPresenterGetOutstandingTransactions(void* self);
+    static bool                             wrapControllerIsPoweredUp(void* self);
+    static IOReturn                         wrapGetDrrStatus(void* self, SInt32 otgInst, UInt32* outDrrStatus);
+    static IOReturn                         wrapGetVUpdateVBlankInterval(void* self, SInt32 otgInst, UInt32* outInterval);
+    static IOReturn                         wrapSetupBootWatermarks(void* self);
     static IOReturn                         wrapReportCapabilitiesLinkInfo(void* self);
     static void*                            wrapCreateObjectInfo(void* helper, UInt32 tableOffset);
     static AmdAtomVramInfo*                 wrapCreateVramInfo(AmdAtomFwHelper* biosHelper, UInt32 tableOffset);

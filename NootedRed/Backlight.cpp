@@ -110,6 +110,7 @@ void Backlight::init()
 void Backlight::processKext(KernelPatcher& patcher, const size_t id, const mach_vm_address_t slide, const size_t size)
 {
     if (kextRadeonX6000Framebuffer.loadIndex == id) {
+        if (checkKernelArgument("-NRedOLED")) { this->supportsAUX = true; }
         if (currentKernelVersion() >= MACOS_14_4) {
             PenguinWizardry::PatternSolveRequest solveRequest{
                 "_dc_link_set_backlight_level", this->orgDcLinkSetBacklightLevel, kDcLinkSetBacklightLevelPattern1404};
@@ -210,8 +211,18 @@ IOReturn Backlight::wrapSetAttributeForConnection(IOService* const framebuffer, 
 
     const auto percentage = current * 100 / maximum;
 
+    if (!singleton().supportsAUX && singleton().dcLinkCapsField(singleton().embeddedPanelLink).oled != 0) {
+        singleton().supportsAUX = true;
+    }
+
     if (singleton().supportsAUX) {
-        const auto auxValue = (singleton().maxBacklightMillinits * percentage) / 100;
+        // Avoid integer truncation to 0 and prevent self-emissive OLED panels from turning
+        // completely off at the lowest slider position.
+        const auto minAuxValue = (singleton().maxBacklightMillinits * 2) / 100;
+        auto       auxValue    = static_cast<UInt32>(
+            (static_cast<UInt64>(singleton().maxBacklightMillinits) * singleton().curBacklightLvl) /
+            singleton().maxBacklightLvl);
+        if (auxValue < minAuxValue) { auxValue = minAuxValue; }
         if (singleton().orgDcLinkSetBacklightLevelNits(singleton().embeddedPanelLink, true, auxValue, 50)) {
             return kIOReturnSuccess;
         }
@@ -284,7 +295,7 @@ void* Backlight::wrapLinkCreate(void* data)
                 // TODO: PWM should be used for SDR mode on LCD HDR panels,
                 // but AUX for HDR mode. Linux doesn't support HDR properly,
                 // but macOS does, so here's another thing to fix.
-                singleton().supportsAUX = linkCaps.oled != 0;
+                if (linkCaps.oled != 0) { singleton().supportsAUX = true; }
             }
             else {
                 SYSLOG("Backlight", "Found multiple embedded panel links. This may be a bug. Please report this.");
